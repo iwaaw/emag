@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Beach Driver — เกมขับรถริมชายหาด</title>
+  <style>
+    :root{--bg:#87CEEB;--sand:#F4D58D;--sea:#2EA3D9}
+    html,body{height:100%;margin:0;font-family:Inter, Arial, sans-serif;background:linear-gradient(to bottom,#87CEEB 0%, #BFE9FF 40%, #F4D58D 41%, #F4D58D 100%);}    
+    .wrap{display:flex;flex-direction:column;align-items:center;gap:12px;padding:12px}
+    canvas{background:transparent;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,0.15)}
+    .hud{display:flex;gap:8px;align-items:center}
+    button{padding:8px 12px;border-radius:8px;border:0;background:#0b83c2;color:white;font-weight:600;cursor:pointer}
+    #pauseBtn{background:#555}
+    .info{color:#034; font-weight:700}
+    .small{font-size:13px;color:#033}
+    @media (max-width:600px){canvas{width:100%;height:auto}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1 style="margin:0;color:#023;">Beach Driver — ขับรถริมชายหาด</h1>
+    <div class="hud">
+      <button id="startBtn">เริ่มเกม</button>
+      <button id="pauseBtn">พัก</button>
+      <div class="info">คะแนน: <span id="score">0</span></div>
+      <div class="small">(Space / แตะ = กระโดด)</div>
+    </div>
+
+    <canvas id="game" width="900" height="420"></canvas>
+    <div class="small">อย่าชนสิ่งกีดขวาง — เก็บคะแนนให้ได้สูงที่สุด!</div>
+  </div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const startBtn = document.getElementById('startBtn');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const scoreEl = document.getElementById('score');
+
+  // Resolution scaling for crisp canvas
+  function resizeCanvas(){
+    const ratio = window.devicePixelRatio || 1;
+    const w = canvas.width;
+    const h = canvas.height;
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    canvas.width = w * ratio;
+    canvas.height = h * ratio;
+    ctx.setTransform(ratio,0,0,ratio,0,0);
+  }
+  resizeCanvas();
+  window.addEventListener('resize', ()=>{});
+
+  // Game state
+  let gameState = 'menu'; // menu | running | paused | gameover
+  let score = 0;
+  let lastTime = 0;
+  let spawnTimer = 0;
+  let obstacles = [];
+  let speed = 300; // px per second
+
+  // Player
+  const player = {
+    x: 120, y: 300, w: 80, h: 50,
+    vy: 0, gravity: 1500, jumpPower: -650,
+    groundedY: 300,
+    jumping:false
+  };
+
+  // Controls
+  let inputJump = false;
+  function doJump(){
+    if(gameState !== 'running') return;
+    if(player.y >= player.groundedY - 0.5){
+      player.vy = player.jumpPower;
+      player.jumping = true;
+    }
+  }
+  window.addEventListener('keydown', e => {
+    if(e.code === 'Space'){
+      e.preventDefault();
+      doJump();
+    }
+    if(e.code === 'KeyP') togglePause();
+  });
+  // Touch
+  let touchHeld = false;
+  canvas.addEventListener('touchstart', e => { e.preventDefault(); doJump(); touchHeld = true; });
+  canvas.addEventListener('touchend', e => { touchHeld = false; });
+  canvas.addEventListener('mousedown', e => { doJump(); });
+
+  // Buttons
+  startBtn.addEventListener('click', ()=>{
+    if(gameState === 'menu' || gameState === 'gameover') resetGame();
+    gameState = 'running';
+    lastTime = performance.now();
+  });
+  pauseBtn.addEventListener('click', ()=>{ togglePause(); });
+
+  function togglePause(){
+    if(gameState === 'running') { gameState = 'paused'; }
+    else if(gameState === 'paused') { gameState = 'running'; lastTime = performance.now(); }
+  }
+
+  function resetGame(){
+    score = 0;
+    obstacles = [];
+    spawnTimer = 0;
+    speed = 300;
+    player.y = player.groundedY; player.vy = 0;
+    scoreEl.textContent = '0';
+  }
+
+  // Obstacles factory
+  function spawnObstacle(){
+    // type: cone (tall thin) or rock (wide low)
+    const t = Math.random() < 0.55 ? 'cone' : 'rock';
+    const gap = Math.random()*120 + 40;
+    const obs = {
+      type: t,
+      x: canvas.width + 80,
+      w: t === 'cone' ? 28 : (Math.random()*30+40),
+      h: t === 'cone' ? (Math.random()*40+40) : (Math.random()*30+30),
+      y: t === 'cone' ? player.groundedY + 10 - (Math.random()*10) : player.groundedY + 18
+    };
+    obstacles.push(obs);
+  }
+
+  // Collision simple AABB
+  function checkCollision(a,b){
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  }
+
+  // Draw helpers
+  function drawBackground(){
+    const w = canvas.width/ (window.devicePixelRatio || 1);
+    const h = canvas.height/ (window.devicePixelRatio || 1);
+    // sky gradient already by body; draw sea & sand
+    // sea
+    ctx.fillStyle = '#2EA3D9';
+    ctx.fillRect(0, h*0.48, w, h*0.16);
+    // sand
+    ctx.fillStyle = '#F4D58D';
+    ctx.fillRect(0, h*0.64, w, h*0.36);
+
+    // waves (simple)
+    for(let i=0;i<6;i++){
+      ctx.globalAlpha = 0.08;
+      ctx.beginPath();
+      const y = h*0.48 + i*8;
+      ctx.ellipse((i*150 + ((Date.now()/40) % 150)), y, 120, 10, 0, 0, Math.PI*2);
+      ctx.fillStyle = '#fff'; ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // horizon separator
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillRect(0, h*0.64 - 2, w, 4);
+  }
+
+  function drawPlayer(){
+    // simple car body
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    // shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.beginPath(); ctx.ellipse(40, player.h+8, 40, 10, 0,0,Math.PI*2); ctx.fill();
+    // body
+    ctx.fillStyle = '#ff6b35';
+    roundRect(ctx, 0, -player.h, player.w, player.h, 8, true, false);
+    // windows
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.fillRect(18, -player.h + 6, 36, 18);
+    // wheels
+    ctx.fillStyle = '#222'; ctx.beginPath(); ctx.ellipse(26, 6, 12, 12, 0,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(66, 6, 12, 12, 0,0,Math.PI*2); ctx.fill();
+    ctx.restore();
+  }
+
+  function roundRect(ctx, x, y, w, h, r, fill, stroke){
+    if (typeof r === 'undefined') r = 5;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+    if (fill) ctx.fill();
+    if (stroke) ctx.stroke();
+  }
+
+  function drawObstacle(o){
+    if(o.type === 'cone'){
+      // draw cone (traffic cone)
+      ctx.save();
+      ctx.translate(o.x, o.y);
+      ctx.fillStyle = '#d9534f';
+      ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(o.w/2, -o.h); ctx.lineTo(o.w,0); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, -Math.max(10,o.h/2), o.w, 8);
+      ctx.restore();
+    } else {
+      // rock
+      ctx.save(); ctx.translate(o.x, o.y);
+      ctx.fillStyle = '#7a6f66';
+      ctx.beginPath(); ctx.ellipse(o.w/2, o.h/2, o.w/2, o.h/2, 0,0,Math.PI*2); ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // main loop
+  function update(dt){
+    if(gameState !== 'running') return;
+
+    // increase difficulty over time
+    speed += dt * 2.5; // tiny accel
+    spawnTimer += dt;
+    if(spawnTimer > Math.max(0.7, 1.6 - score/300)){
+      spawnTimer = 0;
+      spawnObstacle();
+    }
+
+    // update obstacles
+    for(let i = obstacles.length-1; i>=0; i--){
+      obstacles[i].x -= speed * dt;
+      if(obstacles[i].x + obstacles[i].w < -50) obstacles.splice(i,1);
+    }
+
+    // player physics
+    player.vy += player.gravity * dt;
+    player.y += player.vy * dt;
+    if(player.y > player.groundedY){ player.y = player.groundedY; player.vy = 0; player.jumping = false; }
+
+    // collision check
+    const playerBox = { x: player.x, y: player.y - player.h, w: player.w, h: player.h };
+    for(const o of obstacles){
+      const obsBox = { x: o.x, y: o.y - o.h, w: o.w, h: o.h };
+      if(checkCollision(playerBox, obsBox)){
+        gameState = 'gameover';
+      }
+    }
+
+    // score
+    score += dt * 10;
+    scoreEl.textContent = Math.floor(score);
+  }
+
+  function render(){
+    // clear
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    // draw background
+    drawBackground();
+
+    // ground stripe / road along the sand
+    const groundY = player.groundedY + player.h + 6;
+    ctx.fillStyle = 'rgba(0,0,0,0.06)';
+    ctx.fillRect(0, groundY, canvas.width, 3);
+
+    // draw player and obstacles
+    drawPlayer();
+    for(const o of obstacles) drawObstacle(o);
+
+    // UI overlay for pause/gameover
+    if(gameState === 'paused'){
+      ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle = '#fff'; ctx.font = '28px sans-serif'; ctx.textAlign='center'; ctx.fillText('PAUSED', canvas.width/2, canvas.height/2);
+    }
+
+    if(gameState === 'menu'){
+      ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle = '#fff'; ctx.font = '20px sans-serif'; ctx.textAlign='center'; ctx.fillText('แตะหน้าจอหรือกดปุ่ม เริ่มเกม', canvas.width/2, canvas.height/2 - 10);
+    }
+
+    if(gameState === 'gameover'){
+      ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle = '#fff'; ctx.font = '28px sans-serif'; ctx.textAlign='center'; ctx.fillText('GAME OVER', canvas.width/2, canvas.height/2 - 10);
+      ctx.font = '18px sans-serif'; ctx.fillText('กด เริ่มเกม เพื่อเล่นใหม่', canvas.width/2, canvas.height/2 + 24);
+    }
+  }
+
+  function loop(ts){
+    const now = ts || performance.now();
+    const dt = Math.min(1/30, (now - lastTime)/1000 || 0);
+    if(gameState === 'running') update(dt);
+    render();
+    lastTime = now;
+    requestAnimationFrame(loop);
+  }
+  lastTime = performance.now();
+  requestAnimationFrame(loop);
+
+})();
+</script>
+</body>
+</html>
