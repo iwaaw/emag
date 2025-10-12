@@ -1,0 +1,121 @@
+import { useState, useEffect } from 'react'
+import { motion } from 'framer-motion'
+import { Button } from '@/components/ui/button'
+
+const sportsImages = [
+  '🏀', '⚽', '🎾', '🏐', '🏸', '🏓', '⛳', '🥊', '🏊‍♀️', '🚴‍♂️'
+]
+
+export default function SportsMatchingGame() {
+  const [cards, setCards] = useState([])
+  const [flipped, setFlipped] = useState([])
+  const [matched, setMatched] = useState([])
+  const [started, setStarted] = useState(false)
+  const [time, setTime] = useState(0)
+  const [timerRunning, setTimerRunning] = useState(false)
+
+  // เริ่มเกมใหม่
+  const startGame = () => {
+    const doubled = [...sportsImages, ...sportsImages]
+    const shuffled = doubled.sort(() => Math.random() - 0.5)
+    setCards(shuffled)
+    setFlipped([])
+    setMatched([])
+    setTime(0)
+    setStarted(true)
+    setTimerRunning(true)
+  }
+
+  // รีเซ็ตเกม
+  const resetGame = () => {
+    setStarted(false)
+    setCards([])
+    setTime(0)
+    setTimerRunning(false)
+  }
+
+  // ตัวจับเวลา
+  useEffect(() => {
+    let interval
+    if (timerRunning) {
+      interval = setInterval(() => {
+        setTime((t) => t + 1)
+      }, 1000)
+    }
+    return () => clearInterval(interval)
+  }, [timerRunning])
+
+  // เมื่อผู้เล่นคลิกการ์ด
+  const handleFlip = (index) => {
+    if (flipped.length === 2 || flipped.includes(index) || matched.includes(index)) return
+    setFlipped([...flipped, index])
+  }
+
+  // ตรวจสอบการจับคู่
+  useEffect(() => {
+    if (flipped.length === 2) {
+      const [first, second] = flipped
+      if (cards[first] === cards[second]) {
+        setMatched([...matched, first, second])
+      }
+      setTimeout(() => setFlipped([]), 800)
+    }
+  }, [flipped])
+
+  // ตรวจสอบว่าเล่นครบทุกคู่หรือยัง
+  useEffect(() => {
+    if (started && matched.length === cards.length && cards.length > 0) {
+      setTimerRunning(false)
+    }
+  }, [matched])
+
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-pink-200 to-blue-200 p-6">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.9 }}
+        animate={{ opacity: 1, scale: 1 }}
+        className="bg-white/80 backdrop-blur-md p-8 rounded-2xl shadow-xl text-center w-full max-w-md"
+      >
+        <h1 className="text-3xl font-bold text-pink-600 mb-4">🏅 เกมจับคู่กีฬา</h1>
+
+        {!started ? (
+          <Button onClick={startGame} className="bg-green-400 hover:bg-green-500 text-white text-lg px-6 py-2 rounded-xl">
+            ▶️ เริ่มเกม
+          </Button>
+        ) : (
+          <>
+            <p className="text-lg text-gray-700 mb-3">เวลา: {(time / 60).toFixed(2)} นาที</p>
+
+            <div className="grid grid-cols-5 gap-3 mb-4">
+              {cards.map((emoji, index) => {
+                const isFlipped = flipped.includes(index) || matched.includes(index)
+                return (
+                  <motion.div
+                    key={index}
+                    onClick={() => handleFlip(index)}
+                    whileTap={{ scale: 0.9 }}
+                    className={`w-16 h-16 flex items-center justify-center text-3xl rounded-xl shadow-md cursor-pointer transition-all duration-300 ${
+                      isFlipped ? 'bg-yellow-200' : 'bg-pink-300'
+                    }`}
+                  >
+                    {isFlipped ? emoji : '❓'}
+                  </motion.div>
+                )
+              })}
+            </div>
+
+            {matched.length === cards.length && (
+              <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-pink-600 font-bold text-xl mb-3">
+                🎉 เยี่ยมมาก! คุณจับคู่ครบทุกคู่แล้ว!
+              </motion.p>
+            )}
+
+            <Button onClick={resetGame} className="bg-blue-400 hover:bg-blue-500 text-white text-lg px-6 py-2 rounded-xl">
+              🔄 รีเซ็ตเกม
+            </Button>
+          </>
+        )}
+      </motion.div>
+    </div>
+  )
+}
